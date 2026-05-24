@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>🌐 GitHub 留言板</title>
+    <style>
+        body { 
+            font-family: "Courier New", monospace; 
+            background: #0a0a0a; 
+            color: #0f0; 
+            padding: 20px; 
+            max-width: 800px; 
+            margin: 0 auto;
+        }
+        h1 { color: #00ff88; text-align: center; }
+        .config { 
+            background: #1a1a2e; 
+            padding: 15px; 
+            margin-bottom: 20px; 
+            border: 1px solid #333;
+        }
+        input { 
+            background: #000; 
+            color: #0f0; 
+            border: 1px solid #0f0; 
+            padding: 8px; 
+            width: 100%; 
+            margin: 5px 0;
+            font-family: monospace;
+        }
+        button { 
+            background: #0f0; 
+            color: #000; 
+            border: none; 
+            padding: 10px 20px; 
+            cursor: pointer;
+            font-weight: bold;
+            margin: 5px;
+        }
+        button:hover { background: #00ff88; }
+        .msg { 
+            background: #001100; 
+            border-left: 3px solid #0f0;
+            padding: 10px; 
+            margin: 10px 0;
+        }
+        .msg-title { color: #0ff; font-weight: bold; }
+        .msg-body { color: #ccc; margin-top: 5px; }
+        .msg-time { color: #888; font-size: 12px; }
+        .loading { color: #ff0; }
+        .error { color: #f00; }
+    </style>
+</head>
+<body>
+    <h1>🌐 GitHub 跨设备留言板</h1>
+    <p style="text-align: center; color: #888;">数据存储在 GitHub Issues 中，所有设备同步</p>
+    
+    <div class="config">
+        <h3>⚙️ 配置（只需设置一次）</h3>
+        <input type="text" id="token" placeholder="GitHub Personal Access Token">
+        <input type="text" id="owner" placeholder="GitHub 用户名">
+        <input type="text" id="repo" placeholder="仓库名（如 lan-chat-board）">
+        <button onclick="saveConfig()">💾 保存配置</button>
+        <button onclick="loadConfig()">📂 读取配置</button>
+    </div>
+    
+    <div>
+        <h3>✏️ 写留言</h3>
+        <input type="text" id="name" placeholder="昵称" style="width: 30%;">
+        <input type="text" id="title" placeholder="留言标题">
+        <input type="text" id="body" placeholder="留言内容...">
+        <button onclick="postMsg()">📤 发送留言</button>
+        <button onclick="loadMsgs()">🔄 刷新列表</button>
+    </div>
+    
+    <div id="status"></div>
+    <div id="list"><div class="loading">点击"刷新列表"加载留言...</div></div>
+
+    <script>
+        // 配置存本地
+        function saveConfig() {
+            const cfg = {
+                token: document.getElementById('token').value,
+                owner: document.getElementById('owner').value,
+                repo: document.getElementById('repo').value
+            };
+            localStorage.setItem('github_board_cfg', JSON.stringify(cfg));
+            alert('配置已保存');
+        }
+        
+        function loadConfig() {
+            const cfg = JSON.parse(localStorage.getItem('github_board_cfg') || '{}');
+            if(cfg.token) document.getElementById('token').value = cfg.token;
+            if(cfg.owner) document.getElementById('owner').value = cfg.owner;
+            if(cfg.repo) document.getElementById('repo').value = cfg.repo;
+        }
+        
+        function getCfg() {
+            return JSON.parse(localStorage.getItem('github_board_cfg') || '{}');
+        }
+        
+        async function loadMsgs() {
+            const cfg = getCfg();
+            if(!cfg.token || !cfg.owner || !cfg.repo) {
+                document.getElementById('status').innerHTML = '<div class="error">请先配置 Token/用户名/仓库名</div>';
+                return;
+            }
+            
+            document.getElementById('status').innerHTML = '<div class="loading">正在加载...</div>';
+            
+            try {
+                const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/issues?state=all&per_page=30`, {
+                    headers: {
+                        'Authorization': `token ${cfg.token}`,
+                        'Accept': 'application/vnd.github.v3+json'
+                    }
+                });
+                
+                if(!res.ok) throw new Error('API 错误: ' + res.status);
+                
+                const issues = await res.json();
+                display(issues);
+                document.getElementById('status').innerHTML = '<div style="color: #0f0;">✅ 加载成功</div>';
+            } catch(e) {
+                document.getElementById('status').innerHTML = '<div class="error">错误: ' + e.message + '</div>';
+            }
+        }
+        
+        function display(issues) {
+            const list = document.getElementById('list');
+            if(issues.length === 0) {
+                list.innerHTML = '<div style="color: #888;">暂无留言</div>';
+                return;
+            }
+            
+            list.innerHTML = issues.map(issue => `
+                <div class="msg">
+                    <div class="msg-title">#${issue.number} ${issue.title}</div>
+                    <div class="msg-body">${issue.body || '(无内容)'}</div>
+                    <div class="msg-time">
+                        由 ${issue.user.login} 发布于 ${new Date(issue.created_at).toLocaleString()}
+                        ${issue.state === 'closed' ? ' [已关闭]' : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        async function postMsg() {
+            const cfg = getCfg();
+            const name = document.getElementById('name').value || '匿名';
+            const title = document.getElementById('title').value;
+            const body = document.getElementById('body').value;
+            
+            if(!title) return alert('请输入标题');
+            if(!cfg.token) return alert('请先配置 Token');
+            
+            document.getElementById('status').innerHTML = '<div class="loading">正在发送...</div>';
+            
+            try {
+                const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/issues`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `token ${cfg.token}`,
+                        'Accept': 'application/vnd.github.v3+json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        title: `[${name}] ${title}`,
+                        body: body
+                    })
+                });
+                
+                if(!res.ok) throw new Error('发送失败: ' + res.status);
+                
+                document.getElementById('title').value = '';
+                document.getElementById('body').value = '';
+                document.getElementById('status').innerHTML = '<div style="color: #0f0;">✅ 发送成功，3秒后自动刷新...</div>';
+                setTimeout(loadMsgs, 3000);
+            } catch(e) {
+                document.getElementById('status').innerHTML = '<div class="error">错误: ' + e.message + '</div>';
+            }
+        }
+        
+        // 页面加载时读取配置
+        loadConfig();
+    </script>
+</body>
+</html>
